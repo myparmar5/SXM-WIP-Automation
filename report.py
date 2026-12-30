@@ -162,19 +162,20 @@ def build_family_report(frame: pd.DataFrame, selected_families=None):
 
 
 def family_breakdowns(pivot: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Turn the internal pivot into two-column tables, excluding zero-count stations."""
+    """Turn the internal pivot into two-column tables, excluding zero-count stations and empty families."""
     result = {}
     for family in FAMILIES:
         if family not in pivot.columns:
             continue
         stations = pivot.iloc[:-1][["Workstation Name", family]].copy()
         stations = stations.loc[stations[family].gt(0)].rename(columns={family: "Count of Product SN"})
-        if not stations.empty:
-            total = int(stations["Count of Product SN"].sum())
-            assert total == int(pivot.iloc[-1][family])
-            stations = pd.concat([stations, pd.DataFrame([{
-                "Workstation Name": "Grand Total", "Count of Product SN": total
-            }])], ignore_index=True)
+        if stations.empty:
+            continue
+        total = int(stations["Count of Product SN"].sum())
+        assert total == int(pivot.iloc[-1][family])
+        stations = pd.concat([stations, pd.DataFrame([{
+            "Workstation Name": "Grand Total", "Count of Product SN": total
+        }])], ignore_index=True)
         result[family] = stations.reset_index(drop=True)
     return result
 
@@ -192,8 +193,6 @@ def make_workbook(summary, unmapped, duplicate_sns, audit, family_report=None) -
             pivot, unknown_pns, family_audit = family_report
             for family, table in family_breakdowns(pivot).items():
                 table.to_excel(writer, index=False, sheet_name=family)
-                if table.empty:
-                    writer.book[family].cell(2, 1, "No records available")
             unknown_pns.to_excel(writer, index=False, sheet_name="Unclassified PNs")
             pd.DataFrame(list(family_audit.items()), columns=["Check", "Result"]).to_excel(
                 writer, index=False, sheet_name="PG Review")
