@@ -82,7 +82,85 @@ def build_report(frame: pd.DataFrame):
     return summary, unmapped, duplicate_sns, audit
 
 
-def make_workbook(summary, unmapped, duplicate_sns, audit) -> bytes:
+
+# Family classification uses the current Product PN, not Outgoing PN or Model.
+PG_FAMILIES = [f"PG {n}" for n in (506, 510, 520, 525, 530, 535, 540)]
+FAMILIES = PG_FAMILIES + ["PCIE", "SKJ", "Red October", "Delta"]
+SKJ_PNS = {
+    "935-23187-0001-000", "935-23187-0001-0R0",
+    "965-24496-0000-000", "965-24496-0000-0R0",
+}
+DELTA_PNS = {
+    "935-23587-A800-0R1", "935-23587-0000-201",
+    "935-23587-0000-2R0", "935-23587-A800-201",
+    "935-23587-A800-002", "935-23587-0000-204",
+}
+
+
+def classify_family(value: object) -> str | None:
+    """Return the specified family for an exact PN or supported PN pattern."""
+    if pd.isna(value):
+        return None
+    pn = str(value).strip().upper()
+    if pn in SKJ_PNS:
+        return "SKJ"
+    if pn in DELTA_PNS:
+        return "Delta"
+    pg = re.fullmatch(r"[A-Z0-9]{3}-2G(506|510|520|525|530|535|540)-[A-Z0-9]{4}-[A-Z0-9]{3}", pn)
+    if pg:
+        return f"PG {pg.group(1)}"
+    if re.fullmatch(r"900-210[A-Z0-9]{2}-[A-Z0-9]{4}-[A-Z0-9]{3}", pn):
+        return "PCIE"
+    if re.fullmatch(r"920-23487-[A-Z0-9]{4}-[A-Z0-9]{3}", pn):
+        return "Red October"
+    return None
+
+
+def build_family_report(frame: pd.DataFrame, selected_families=None):
+    """Pivot current Workstation Name by family, counting nonblank Product SN."""
+    pn_col = find_column(frame, "Product PN")
+    sn_col = find_column(frame, "Product SN")
+    station_col = find_column(frame, "Workstation Name")
+    selected = set(FAMILIES if selected_families is None else selected_families)
+    if not selected.issubset(FAMILIES):
+        raise ValueError("Unknown family selection.")
+    columns = [family for family in FAMILIES if family in selected]
+    pn = frame[pn_col].fillna("").astype(str).str.strip().str.upper()
+    family = pn.map(classify_family)
+    sn = frame[sn_col].fillna("").astype(str).str.strip()
+    station = frame[station_col].fillna("").astype(str).str.strip().replace("", "(blank)")
+    is_selected = family.isin(columns)
+    counted = is_selected & sn.ne("")
+    data = pd.DataFrame({"Workstation Name": station[counted], "Family": family[counted]})
+    # Keep source station names (including SCRAP and repair/test substations)
+    # rather than applying the existing SXM grouping rules.
+    if len(data):
+        pivot = pd.crosstab(data["Workstation Name"], data["Family"])
+        pivot = pivot.reindex(columns=columns, fill_value=0).sort_index(key=lambda x: x.str.casefold())
+    else:
+        pivot = pd.DataFrame(columns=columns, index=pd.Index([], name="Workstation Name"), dtype=int)
+    pivot.columns.name = None
+    pivot["Grand Total"] = pivot.sum(axis=1).astype(int)
+    totals = pivot.sum(axis=0).astype(int)
+    pivot = pivot.reset_index()
+    pivot = pd.concat([pivot, pd.DataFrame([{"Workstation Name": "Grand Total", **totals.to_dict()}])], ignore_index=True)
+    unknown = pn[family.isna()].replace("", "(blank)").value_counts().rename_axis("Product PN").reset_index(name="Rows")
+    audit = {
+        "Source rows": len(frame),
+        "Rows in recognized families": int(family.notna().sum()),
+        "Rows with unclassified PN": int(family.isna().sum()),
+        "Rows in selected families": int(is_selected.sum()),
+        "Rows outside selected recognized families": int((family.notna() & ~is_selected).sum()),
+        "Blank SN rows in selected families": int((is_selected & sn.eq("")).sum()),
+        "Counted Product SN rows": int(counted.sum()),
+    }
+    assert audit["Source rows"] == audit["Rows in recognized families"] + audit["Rows with unclassified PN"]
+    assert audit["Rows in selected families"] == audit["Counted Product SN rows"] + audit["Blank SN rows in selected families"]
+    assert int(pivot.iloc[-1]["Grand Total"]) == audit["Counted Product SN rows"]
+    return pivot, unknown, audit
+
+
+def make_workbook(summary, unmapped, duplicate_sns, audit, family_report=None) -> bytes:
     """Export a plain, editable workbook without embedded input data."""
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
@@ -91,9 +169,15 @@ def make_workbook(summary, unmapped, duplicate_sns, audit) -> bytes:
             writer, index=False, sheet_name="Review")
         unmapped.to_excel(writer, index=False, sheet_name="Unmapped Stations")
         duplicate_sns.to_excel(writer, index=False, sheet_name="Duplicate SNs")
+        if family_report is not None:
+            pivot, unknown_pns, family_audit = family_report
+            pivot.to_excel(writer, index=False, sheet_name="PG Family Pivot")
+            unknown_pns.to_excel(writer, index=False, sheet_name="Unclassified PNs")
+            pd.DataFrame(list(family_audit.items()), columns=["Check", "Result"]).to_excel(
+                writer, index=False, sheet_name="PG Review")
         for ws in writer.book.worksheets:
             ws.freeze_panes = "A2"
-            if ws.title != "SXM Summary":
+            if ws.title not in {"SXM Summary", "PG Family Pivot"}:
                 ws.auto_filter.ref = ws.dimensions
             for cell in ws[1]:
                 cell.font = Font(bold=True)
@@ -108,4 +192,8 @@ def make_workbook(summary, unmapped, duplicate_sns, audit) -> bytes:
             if row[0].value == "Total":
                 for cell in row:
                     cell.font = Font(bold=True)
+        if family_report is not None:
+            pivot_ws = writer.book["PG Family Pivot"]
+            for cell in pivot_ws[pivot_ws.max_row]:
+                cell.font = Font(bold=True)
     return output.getvalue()
