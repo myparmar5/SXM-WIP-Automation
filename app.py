@@ -6,10 +6,10 @@ import pandas as pd
 import streamlit as st
 
 from report import build_family_report, build_report, family_breakdowns, make_workbook
+from tokyo_theme import render_tokyo_header
 
 st.set_page_config(page_title="SXM WIP Automation", page_icon="📊", layout="wide")
-st.title("SXM WIP Automation")
-st.write("Upload a WIP report to review SXM station counts and station breakdowns by product family.")
+render_tokyo_header()
 
 
 uploaded = st.file_uploader("Choose a WIP workbook", type=["xlsx", "xlsm"])

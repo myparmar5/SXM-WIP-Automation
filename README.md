@@ -53,3 +53,7 @@ Family classification is case-insensitive:
 - SKJ and Delta: exact approved PN lists in `report.py`.
 
 The Excel download includes a separate worksheet for each product family with positive SN counts, with positive-count stations and a grand total, along with Unclassified PNs and PG Review. Unknown PNs are audited rather than assigned to a guessed family. The original SXM report and its row-count logic remain unchanged.
+
+## Tokyo night frontend theme
+
+The app uses a dark indigo Streamlit theme, soft rose and lavender accents, and an original hand-painted storybook Tokyo banner. The artwork is bundled locally, so the theme does not fetch images or send uploaded data to an external service. The reporting rules and Excel downloads are unchanged.
