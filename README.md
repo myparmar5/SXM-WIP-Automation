@@ -41,3 +41,15 @@ python -m unittest discover -s tests -v
 ```
 
 Tests use synthetic data. No actual inventory or WIP reports are included in the repository. Keep real reports on authorized systems only. Run locally or use an employer-approved private deployment; public app hosting is not appropriate for sensitive uploads.
+
+## PG / product family pivot
+
+Use the family multiselect to compare current workstation counts side by side, or select one family to isolate its station breakdown. The pivot uses **Product PN**, not Outgoing PN, and includes all models (including non-Tesla product families). It keeps raw Workstation Name values, including individual test/repair stations and SCRAP. Counts are nonblank Product SN rows (not distinct SNs), matching Excel's Count of Product SN. Blank station values appear as (blank).
+
+Family classification is case-insensitive:
+- PG 506, 510, 520, 525, 530, 535, 540: matching the corresponding 2G series in the PN.
+- PCIE: 900-210xx series.
+- Red October: 920-23487 series.
+- SKJ and Delta: exact approved PN lists in `report.py`.
+
+The Excel download adds PG Family Pivot (selected families, static pivot-style summary), Unclassified PNs, and PG Review. Unknown PNs are audited rather than assigned to a guessed family. The original SXM report and its row-count logic remain unchanged.
