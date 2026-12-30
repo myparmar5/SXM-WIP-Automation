@@ -60,12 +60,12 @@ class FamilyReportTests(unittest.TestCase):
     def test_independent_positive_station_breakdowns(self):
         pivot, _, audit = build_family_report(self.frame)
         tables = family_breakdowns(pivot)
-        self.assertEqual(list(tables), FAMILIES)
+        self.assertEqual(list(tables), ["PG 520", "PG 530", "SKJ", "Red October"])
         self.assertEqual(tables["PG 520"].to_dict("records"), [
             {"Workstation Name": "BAT", "Count of Product SN": 2},
             {"Workstation Name": "Grand Total", "Count of Product SN": 2},
         ])
-        self.assertTrue(tables["Delta"].empty)
+        self.assertNotIn("Delta", tables)
         total = sum(int(t.iloc[-1]["Count of Product SN"]) for t in tables.values() if not t.empty)
         self.assertEqual(total, audit["Counted Product SN rows"])
         for table in tables.values():
@@ -74,13 +74,22 @@ class FamilyReportTests(unittest.TestCase):
     def test_excel_export(self):
         family = build_family_report(self.frame)
         book = load_workbook(BytesIO(make_workbook(*build_report(self.frame), family)))
-        self.assertEqual(book.sheetnames[4:], FAMILIES + ["Unclassified PNs", "PG Review"])
+        self.assertEqual(book.sheetnames[4:], ["PG 520", "PG 530", "SKJ", "Red October", "Unclassified PNs", "PG Review"])
         ws = book["PG 520"]
         self.assertEqual(ws["A2"].value, "BAT")
         self.assertEqual(ws["B2"].value, 2)
         self.assertEqual(ws["A3"].value, "Grand Total")
         self.assertEqual(ws["B3"].value, 2)
-        self.assertEqual(book["Delta"]["A2"].value, "No records available")
+        self.assertNotIn("Delta", book.sheetnames)
+
+
+    def test_no_classified_records(self):
+        frame = self.frame.iloc[0:0]
+        family = build_family_report(frame)
+        self.assertEqual(family_breakdowns(family[0]), {})
+        book = load_workbook(BytesIO(make_workbook(*build_report(frame), family)))
+        self.assertNotIn("Delta", book.sheetnames)
+        self.assertEqual(book.sheetnames[4:], ["Unclassified PNs", "PG Review"])
 
 
 if __name__ == "__main__":
