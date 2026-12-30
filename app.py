@@ -5,12 +5,12 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from report import build_report, make_workbook
+from report import FAMILIES, build_family_report, build_report, make_workbook
 
 st.set_page_config(page_title="SXM WIP Automation", page_icon="📊", layout="wide")
 st.title("SXM WIP Automation")
-st.write("Upload a WIP report to count current stations for the selected Tesla SXM models.")
-st.caption("Counts are spreadsheet rows, not distinct serial numbers. The Total row covers only the main SXM stations; other stations appear below it.")
+st.write("Upload a WIP report to review SXM station counts and station breakdowns by product family.")
+
 
 uploaded = st.file_uploader("Choose a WIP workbook", type=["xlsx", "xlsm"])
 if uploaded is not None:
@@ -19,10 +19,28 @@ if uploaded is not None:
             sheet = st.selectbox("Worksheet", book.sheet_names) if len(book.sheet_names) > 1 else book.sheet_names[0]
             source = pd.read_excel(book, sheet_name=sheet, dtype=str, keep_default_na=False)
         summary, unmapped, duplicates, audit = build_report(source)
-        result = make_workbook(summary, unmapped, duplicates, audit)
+        selected = st.multiselect("PG / product families", FAMILIES, default=FAMILIES)
+        family_report = build_family_report(source, selected)
+        result = make_workbook(summary, unmapped, duplicates, audit, family_report)
     except Exception as exc:
         st.error(f"Could not process this workbook: {exc}")
     else:
+        pivot, unknown_pns, family_audit = family_report
+        st.subheader("Station count by PG / product family")
+        st.caption("Counts nonblank Product SN rows, including duplicates, across all models. Workstation Name is kept as reported; no TEST or Repair consolidation is applied in this pivot.")
+        if not selected:
+            st.info("Select one or more families to view station counts.")
+        else:
+            st.metric("Selected family total", f"{family_audit['Counted Product SN rows']:,}")
+            st.dataframe(pivot, hide_index=True, use_container_width=True,
+                         height=min(900, 38 + 35 * len(pivot)))
+        with st.expander(f"Unclassified PN rows ({family_audit['Rows with unclassified PN']:,})"):
+            st.dataframe(unknown_pns, hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame(list(family_audit.items()), columns=["Check", "Result"]),
+                         hide_index=True, use_container_width=True)
+        st.divider()
+        st.subheader("Original SXM summary")
+        st.caption("Counts spreadsheet rows for eligible Tesla models. Total covers only main SXM stations. Test and repair stations are consolidated here as before.")
         a, b, c = st.columns(3)
         a.metric("Main SXM total", f"{audit['Main station subtotal']:,}")
         b.metric("Rows included by model", f"{audit['Rows included by model']:,}")
