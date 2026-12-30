@@ -3,7 +3,7 @@ import unittest
 
 import pandas as pd
 from openpyxl import load_workbook
-from report import FAMILIES, classify_family, build_family_report, build_report, make_workbook
+from report import FAMILIES, classify_family, build_family_report, build_report, family_breakdowns, make_workbook
 
 
 class FamilyReportTests(unittest.TestCase):
@@ -57,12 +57,30 @@ class FamilyReportTests(unittest.TestCase):
         pivot, _, _ = build_family_report(self.frame, [])
         self.assertEqual(pivot.iloc[-1]["Grand Total"], 0)
 
+    def test_independent_positive_station_breakdowns(self):
+        pivot, _, audit = build_family_report(self.frame)
+        tables = family_breakdowns(pivot)
+        self.assertEqual(list(tables), FAMILIES)
+        self.assertEqual(tables["PG 520"].to_dict("records"), [
+            {"Workstation Name": "BAT", "Count of Product SN": 2},
+            {"Workstation Name": "Grand Total", "Count of Product SN": 2},
+        ])
+        self.assertTrue(tables["Delta"].empty)
+        total = sum(int(t.iloc[-1]["Count of Product SN"]) for t in tables.values() if not t.empty)
+        self.assertEqual(total, audit["Counted Product SN rows"])
+        for table in tables.values():
+            self.assertTrue(table["Count of Product SN"].gt(0).all())
+
     def test_excel_export(self):
         family = build_family_report(self.frame)
         book = load_workbook(BytesIO(make_workbook(*build_report(self.frame), family)))
-        self.assertEqual(book.sheetnames[-3:], ["PG Family Pivot", "Unclassified PNs", "PG Review"])
-        ws = book["PG Family Pivot"]
-        self.assertEqual(ws.cell(ws.max_row, ws.max_column).value, 5)
+        self.assertEqual(book.sheetnames[4:], FAMILIES + ["Unclassified PNs", "PG Review"])
+        ws = book["PG 520"]
+        self.assertEqual(ws["A2"].value, "BAT")
+        self.assertEqual(ws["B2"].value, 2)
+        self.assertEqual(ws["A3"].value, "Grand Total")
+        self.assertEqual(ws["B3"].value, 2)
+        self.assertEqual(book["Delta"]["A2"].value, "No records available")
 
 
 if __name__ == "__main__":
